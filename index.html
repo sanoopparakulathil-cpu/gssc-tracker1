@@ -263,7 +263,7 @@
   </div>
   <div class="top-right"><button id="themeBtn" title="Change colours" style="background:none;border:1px solid currentColor;
     color:inherit;border-radius:3px;font-family:inherit;font-size:11px;padding:2px 7px;cursor:pointer;opacity:.8">Theme</button>
-    <span style="opacity:.75">v40</span><span id="todayLabel"></span><span id="saveState"><span class="dot"></span>Saved</span></div>
+    <span style="opacity:.75">v41</span><span id="todayLabel"></span><span id="saveState"><span class="dot"></span>Saved</span></div>
 </header>
 
 <nav class="tabs" role="tablist">
@@ -4467,6 +4467,12 @@ function textRows(txt){
     return l.indexOf("\t")>-1?l.split("\t"):(l.indexOf(",")>-1?l.split(","):l.split(/\s{2,}/));});}
 
 /* ---- AMC ---- */
+function rangeStart(v){
+  var t=String(v==null?"":v);
+  var d=t.match(/(\d{1,2})/),m=t.match(/([A-Za-z]{3})[A-Za-z]*/g),y=t.match(/(\d{4})/);
+  if(!d||!m||!y)return "";
+  var ix=-1;for(var i=0;i<m.length&&ix<0;i++)ix=MSHORT.indexOf(m[i].slice(0,3).toLowerCase());
+  return ix<0?"":y[1]+"-"+pad(ix+1)+"-"+pad(+d[1]);}
 function parseAmc(rows){
   var hi=findHeader(rows,["amc","site"]);
   if(hi<0)hi=findHeader(rows,["amc no"]);
@@ -4481,7 +4487,8 @@ function parseAmc(rows){
       cSr=pickCol(H,["SR No.","SR No","Service Report No","Report No","SR"]),
       cDate=pickCol(H,["Service Date","Date of Service","Completed On","Date"]),
       cTech=pickCol(H,["Technician","Technicians","Manpower","Attended by"]),
-      cRem=pickCol(H,["Remarks"]);
+      cRem=pickCol(H,["Remarks","Notes"]),
+      cDone=pickCol(H,["Completed on","Completed date"]);
   if(cRem<0&&hi>0)cRem=pickCol(rows[hi-1],["Remarks"]);
   if(cStat<0&&hi>0)cStat=pickCol(rows[hi-1],["Service Status","Job Status","Status","Completed"]);
   if(cNo<0||cSite<0)return null;
@@ -4493,7 +4500,8 @@ function parseAmc(rows){
     var stTxt=cStat>-1?String(r[cStat]||"").trim():"";
     var sr=cSr>-1?String(r[cSr]||"").trim():"";
     if(/^[\u2014\u2013-]+$/.test(sr))sr="";
-    var sd=cDate>-1?xlDate(r[cDate]):"";
+    var sd=cDate>-1?(xlDate(r[cDate])||rangeStart(r[cDate])):"";
+    if(!sd&&cDone>-1)sd=xlDate(r[cDone])||rangeStart(r[cDone]);
     var tx=cTech>-1?String(r[cTech]||"").trim():"";
     if(/^[\u2014\u2013-]+$/.test(tx))tx="";
     out.push({amcNo:no,site:site,srNo:sr,servDate:sd,techText:tx,
