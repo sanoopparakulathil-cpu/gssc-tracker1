@@ -28,7 +28,7 @@ var CLAUDE_MODEL = "claude-sonnet-5";
 
 /* Bump this whenever you paste in a new copy of the script. The app can read it
    back, so you can tell at a glance whether your deployment is up to date. */
-var SCRIPT_VERSION = "2026-11-11-scope";
+var SCRIPT_VERSION = "2026-12-14-mcp";
 
 var FILE_NAME = "gssc-tracker-data.json";
 
@@ -1174,6 +1174,40 @@ function adminAct_(body) {
   return json_({ ok: false, error: "unknown action" });
 }
 
+/* ---------------------------------------------------------------
+   The GSSC Tracker MCP server (folder mcp/ on GitHub) sends only the
+   rows it changed. They are merged here, under the lock, so a change
+   from Claude can never wipe out a change the app saved a moment ago.
+   --------------------------------------------------------------- */
+var MCP_COLL = ["contracts", "amc", "gmc", "oncall", "duties", "techs", "files", "equip", "notes"];
+function mcpPatch_(body) {
+  var f = getFile_(), o;
+  try { o = JSON.parse(f.getBlob().getDataAsString() || "{}"); } catch (err) { o = {}; }
+  var d = o.data || {}, now = Date.now(), n = 0;
+  d.tomb = d.tomb || {};
+  var up = body.upserts || {}, del = body.deletes || {};
+  MCP_COLL.forEach(function (k) {
+    if (!d[k]) d[k] = [];
+    (up[k] || []).forEach(function (r) {
+      if (!r || !r.id) return;
+      r.mod = r.mod || now;
+      var i = -1;
+      d[k].forEach(function (x, j) { if (x.id === r.id) i = j; });
+      if (i > -1) d[k][i] = r; else d[k].push(r);
+      delete d.tomb[k + ":" + r.id];
+      n++;
+    });
+    (del[k] || []).forEach(function (id) {
+      d[k] = d[k].filter(function (x) { return x.id !== id; });
+      d.tomb[k + ":" + id] = now;
+      n++;
+    });
+  });
+  d.updatedAt = now;
+  f.setContent(JSON.stringify({ updatedAt: now, data: d }));
+  return json_({ ok: true, updatedAt: now, changed: n });
+}
+
 /* the app writes the shared list back */
 function doPost(e) {
   var lock = LockService.getScriptLock();
@@ -1214,6 +1248,9 @@ function doPost(e) {
     }
     if (body.action === "look") {
       return claudeLook_(body);
+    }
+    if (body.action === "mcp_patch") {
+      return mcpPatch_(body);
     }
     if (!body.data) {
       return json_({ ok: false, error: "no data sent" });
