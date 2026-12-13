@@ -1,0 +1,5 @@
+# Only needed if you deploy with the wrangler command line.
+# Secrets (SYNC_URL, SYNC_KEY, MCP_TOKEN) are set with: npx wrangler secret put NAME
+name = "gssc-tracker-mcp"
+main = "worker.js"
+compatibility_date = "2026-12-01"

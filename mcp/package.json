@@ -1,0 +1,12 @@
+{
+  "name": "gssc-tracker-mcp",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "MCP server for the GSSC AMC/GMC tracker",
+  "main": "worker.js",
+  "scripts": {
+    "start": "node server-node.mjs",
+    "test": "node --test test/*.test.mjs"
+  }
+}
