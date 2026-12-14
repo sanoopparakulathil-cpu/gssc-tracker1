@@ -263,7 +263,7 @@
   </div>
   <div class="top-right"><button id="themeBtn" title="Change colours" style="background:none;border:1px solid currentColor;
     color:inherit;border-radius:3px;font-family:inherit;font-size:11px;padding:2px 7px;cursor:pointer;opacity:.8">Theme</button>
-    <span style="opacity:.75">v41</span><span id="todayLabel"></span><span id="saveState"><span class="dot"></span>Saved</span></div>
+    <span style="opacity:.75">v42</span><span id="todayLabel"></span><span id="saveState"><span class="dot"></span>Saved</span></div>
 </header>
 
 <nav class="tabs" role="tablist">
@@ -542,7 +542,7 @@ function agentContext(q){
       freq:c.freq,status:c.contractStatus};})};
   return JSON.stringify(ctx);}
 
-var WANT_SCRIPT="2026-11-11-scope";
+var WANT_SCRIPT="2026-12-15-connector";
 function scriptCheck(){
   if(!agentReady())return toast("Link this device first");
   toast("Checking the script\u2026");
@@ -2984,6 +2984,52 @@ function liveCalModal(){
       null,'<button class="btn" id="icsCopy">Copy link</button>',true);
     var c=document.getElementById("icsCopy");if(c)c.onclick=function(){copyText(url,"Link copied");};});}
 
+function mcpModal(){
+  if(!agentReady())return toast("Link this device first (Data & team)");
+  toast("Getting your connector address\u2026");
+  agentPost({action:"ping"},function(o){
+    if(!o.ok||!o.mcpToken){
+      return openModal("Update the script first",'<p>The script on Google is an older copy, so it cannot act as the Claude connector yet.</p>'
+        +'<ol style="padding-left:18px;line-height:1.7"><li>Open your Apps Script. Copy your own <b>KEY</b> and <b>CLAUDE_KEY</b> lines somewhere safe.</li>'
+        +'<li>Replace all code with the new <b>gssc-sync.gs</b>, put your KEY and CLAUDE_KEY lines back, Save.</li>'
+        +'<li>Deploy \u203a Manage deployments \u203a pencil \u203a Version: <b>New version</b> \u203a Deploy.</li><li>Come back and press this button again.</li></ol>',null,"",false);}
+    mcpShow(o.mcpToken);});}
+function mcpRelay(){
+  var saved=localStorage.getItem("gssc_mcp_relay")||"";
+  if(saved)return saved;
+  if(/\.netlify\.app$/i.test(location.hostname))return location.origin;
+  return "";}
+function mcpShow(tok){
+  var m=String(SYNC.url||"").match(/\/s\/([A-Za-z0-9_-]{20,})\/exec/);
+  if(!m)return toast("The linked script address does not look like a Google Apps Script /exec address");
+  var base=mcpRelay();
+  var url=base?base.replace(/\/+$/,"")+"/mcp/"+m[1]+"/"+tok:"";
+  openModal("Claude connector",
+    (url?'<p class="hint">Anyone with this address can read and change the tracker. Keep it to yourself, like a password.</p>'
+      +'<div class="field"><label>Connector address</label><input id="mcpUrl" readonly value="'+esc(url)+'" onclick="this.select()"></div>'
+      +'<div class="info"><b>Add it to Claude (once)</b><br>1. Press <b>Copy address</b> below.<br>'
+      +'2. Open <b>claude.ai</b> in Chrome (phone or laptop) › your name › <b>Settings</b> › <b>Connectors</b> › <b>Add custom connector</b>.<br>'
+      +'3. Name: <b>GSSC Tracker</b>. URL: paste. Press <b>Add</b>. Leave the advanced settings empty.<br>'
+      +'4. In a chat, open the <b>+</b> / tools menu and make sure GSSC Tracker is switched on. It then works in the Claude phone app too.</div>'
+      +'<div class="info"><b>Claude Code</b><br><code style="word-break:break-all">claude mcp add --transport http gssc-tracker "'+esc(url)+'"</code></div>'
+      :'<div class="info">This copy of the app is not on Netlify, so it does not know where the connector relay is. '
+      +'Type your Netlify app address below (for example <b>https://gssc-tracker.netlify.app</b>) and press Save.</div>')
+    +'<div class="field"><label>Netlify app address (relay)</label><input id="mcpBase" value="'+esc(base)+'" placeholder="https://your-site.netlify.app"></div>'
+    +'<p class="hint">If the address ever gets out, press <b>New address</b>. The old one stops working at once; add the new one to Claude again.</p>',
+    null,'<button class="btn ghost" id="mcpNew">New address</button><button class="btn ghost" id="mcpSave">Save relay</button>'
+      +(url?'<button class="btn" id="mcpCopy">Copy address</button>':''),true);
+  var c=document.getElementById("mcpCopy");if(c)c.onclick=function(){copyText(url,"Address copied");};
+  var sv=document.getElementById("mcpSave");if(sv)sv.onclick=function(){
+    var v=String(document.getElementById("mcpBase").value||"").trim().replace(/\/+$/,"");
+    if(v&&!/^https:\/\/[^\/\s]+$/i.test(v))return toast("Type only the address, like https://your-site.netlify.app");
+    if(v)localStorage.setItem("gssc_mcp_relay",v);else localStorage.removeItem("gssc_mcp_relay");
+    closeModal();mcpShow(tok);};
+  var n=document.getElementById("mcpNew");if(n)n.onclick=function(){
+    if(!confirm("Make a new connector address? The old one stops working and Claude must be given the new one."))return;
+    agentPost({action:"mcp_reset"},function(r){
+      if(!r.ok||!r.mcpToken)return toast("Could not change it: "+(r.error||"no answer"));
+      closeModal();mcpShow(r.mcpToken);toast("New address made. Add it to Claude again.");});};}
+
 function calendarHowTo(){
   openModal("Put the schedule in Google Calendar",
     '<p class="hint">Two ways, both take a minute.</p>'
@@ -3738,6 +3784,11 @@ function viewData(){
     +'<p class="hint">Install the app on both: on the laptop open the address in Chrome or Edge and choose Install; '
     +'on the phone use Add to Home screen. Once both are linked they share one list and update each other automatically '
     +'\u2014 on opening, when you make a change, and every minute while open.</p></div></div>';
+  h+='<div class="card"><h2>Claude connector</h2><div class="body">'
+    +'<p class="hint">Lets Claude read and update this tracker for you: \u201cwhat AMC is still open this month?\u201d, '
+    +'\u201cmark P80098 completed, JCC 5512\u201d, \u201cput Prem on Spark tomorrow\u201d. The work is done inside your own Google script; '
+    +'the app\u2019s Netlify copy just passes Claude\u2019s messages to it. Claude shows each change and waits for your yes before saving.</p>'
+    +'<div class="toolbar"><button class="btn" id="mcpLink">Show connector address</button></div></div></div>';
   h+='<div class="card"><h2>Appearance</h2><div class="body">'
     +'<div class="toolbar"><span class="lbl">Colour theme</span><select class="filter" id="thSel">'
     +THEMES.map(function(x){return '<option value="'+x[0]+'"'+(x[0]===SETT.theme?" selected":"")+'>'+esc(x[1])+'</option>';}).join("")
@@ -5036,6 +5087,7 @@ function wire(){
       if(q2.trim())agentAct(q2.trim());return;}
     if(b.id==="chatMic"){dictate("chatIn",b);return;}
     if(b.id==="calLive"){liveCalModal();return;}
+    if(b.id==="mcpLink"){mcpModal();return;}
     if(b.id==="calG"){var mm=calMonth||state.curMonth,pp=mm.split("-");
       gcalEnsure(mm,mondayOf(new Date(+pp[0],+pp[1]-1,1)),new Date(+pp[0],+pp[1],0),true);return;}
     if(b.id==="chatClr"){CHAT=[];chatSave();render();return;}

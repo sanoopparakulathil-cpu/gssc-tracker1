@@ -1,13 +1,30 @@
-# GSSC Tracker MCP server
+# GSSC Tracker: Claude connector
 
 This lets Claude read and update the AMC / GMC tracker for you. You can ask things like
 "what AMC visits are still open this month?", "mark P80098 completed, JCC 5512" or
-"put Prem and Ismail on Spark Logistics tomorrow". Claude works through the same
-Google Apps Script sync that your phone and laptop use, so a change made by Claude shows
-up in the app at the next sync, and a change made in the app is visible to Claude.
+"put Prem and Ismail on Spark Logistics tomorrow". A change made by Claude shows up in the
+app at the next sync, and a change made in the app is visible to Claude straight away.
 
-It is one file, `worker.js`, with no packages to install. It runs free on Cloudflare
-Workers, which gives you a web address you can add to claude.ai.
+## How it works
+
+The connector is built into the app's own Google script (`gssc-sync.gs`). All the tracker
+logic, the rules and the saving happen there, in your own Google account.
+
+Claude cannot call a Google script directly. Google answers every request with a
+redirect to another web address, and Claude's connectors refuse to follow that kind of
+redirect for security reasons. So the app's Netlify copy carries one tiny relay file,
+[`netlify/functions/mcp.mjs`](../netlify/functions/mcp.mjs), which only passes Claude's
+messages to your script and back. It stores nothing and needs no passwords or settings.
+Because it lives in the same GitHub repository as the app, it updates itself whenever the
+app is updated.
+
+```
+Claude  ->  your-site.netlify.app/mcp/<script id>/<connector password>   (relay, no settings)
+        ->  script.google.com/.../exec?mcp=<connector password>            (your script does the work)
+```
+
+The connector password is made by your script and kept in its Script Properties, never
+in any file. The app shows you the full address.
 
 ## What Claude can do
 
@@ -26,82 +43,66 @@ The same rules as the app apply: an AMC cannot be marked Completed without an SR
 report Submitted, and a GMC cannot be marked Completed without a JCC no. Claude is told
 to show you each change and wait for your yes before saving it.
 
-## Setup (about 10 minutes, once)
+## Setup (once, about 5 minutes, works from the phone)
 
-You need three things:
+### 1. Update the Google script
 
-1. **SYNC_URL**: your Apps Script address ending in `/exec`. It is in the app under
-   Sync / Link this device.
-2. **SYNC_KEY**: the secret key from the same screen (the `KEY` line in `gssc-sync.gs`).
-3. **MCP_TOKEN**: a new password only for this server, at least 20 letters and numbers.
-   Make one up, or use https://www.random.org/strings/. Do not reuse SYNC_KEY.
-
-### Step 1. Put the server on Cloudflare (free)
-
-1. Sign up or log in at https://dash.cloudflare.com.
-2. Go to **Workers & Pages**, press **Create**, choose **Create Worker** (Hello World),
-   name it `gssc-tracker-mcp`, and press **Deploy**.
-3. Press **Edit code**. Delete everything in `worker.js` there, paste the whole of
-   [`worker.js`](worker.js) from this folder, and press **Deploy**.
-4. Go back to the Worker, open **Settings → Variables and Secrets**, and add three
-   entries, each of type **Secret**: `SYNC_URL`, `SYNC_KEY`, `MCP_TOKEN`. Save.
-5. Your Worker address looks like `https://gssc-tracker-mcp.<your-name>.workers.dev`.
-   Open it in a browser: it should say "GSSC Tracker MCP server is running".
-
-Your connector address is:
-
-```
-https://gssc-tracker-mcp.<your-name>.workers.dev/mcp/<MCP_TOKEN>
-```
-
-Keep this address private. Anyone with it can read and change the tracker.
-
-### Step 2. Add it to Claude
-
-**claude.ai (web, phone app, desktop app):** Settings → Connectors → **Add custom
-connector**. Name: `GSSC Tracker`. URL: the connector address above. Press Add. Then in a
-chat, open the tools menu and make sure GSSC Tracker is switched on.
-
-**Claude Code:**
-
-```
-claude mcp add --transport http gssc-tracker https://gssc-tracker-mcp.<your-name>.workers.dev/mcp/<MCP_TOKEN>
-```
-
-### Step 3 (recommended). Update the Apps Script
-
-The new `gssc-sync.gs` (version `2026-12-14-mcp`) adds a safe merge for changes coming
-from Claude, so a change from Claude and a change from your phone at the same moment
-cannot overwrite each other. The server also works with the old script, but this is safer.
-
-1. Open your Apps Script project. **Before pasting, copy your own `KEY` line and
-   `CLAUDE_KEY` line somewhere safe.**
-2. Replace the whole script with the new `gssc-sync.gs` from GitHub, then put your
-   `KEY` and `CLAUDE_KEY` lines back exactly as they were. Save.
+1. Open your Apps Script project. **Copy your own `KEY` line and `CLAUDE_KEY` line
+   somewhere safe first.**
+2. Replace the whole script with the new [`gssc-sync.gs`](../gssc-sync.gs)
+   (version `2026-12-15-connector`), then put your `KEY` and `CLAUDE_KEY` lines back
+   exactly as they were. Save.
 3. **Deploy → Manage deployments → pencil icon → Version: New version → Deploy.**
-   The `/exec` address stays the same.
+   The `/exec` address stays the same. Who has access must stay **Anyone**.
 
-## Changing the password later
+### 2. Put the app on Netlify from GitHub
 
-Change `MCP_TOKEN` in Cloudflare (Settings → Variables and Secrets), then remove and
-re-add the connector in Claude with the new address. If you ever change the app's
-secret key, change `SYNC_KEY` in Cloudflare too.
+1. Open **app.netlify.com** and log in.
+2. **Add new site → Import an existing project → GitHub**, choose `gssc-tracker1`.
+3. Leave every setting as it is and press **Deploy**. You get an address like
+   `https://gssc-tracker.netlify.app`.
 
-## Running it on your own computer instead
+If you already have a Netlify copy that was uploaded by hand, open it and use
+**Site configuration → Build & deploy → Link repository** to link it to `gssc-tracker1`
+instead. From then on every app update on GitHub reaches Netlify by itself.
 
-Needs Node 18 or newer.
+### 3. Add the connector to Claude
 
-```
-cd mcp
-SYNC_URL=... SYNC_KEY=... MCP_TOKEN=... npm start
-```
+1. In the tracker app open **Data & team → Claude connector → Show connector address**.
+   If you opened the GitHub Pages copy, type your Netlify address once in the box and
+   press **Save relay**.
+2. Press **Copy address**.
+3. Open **claude.ai** in Chrome → your name → **Settings → Connectors → Add custom
+   connector**. Name: `GSSC Tracker`. URL: paste. Press **Add**. Leave the advanced
+   settings empty.
+4. In a chat, open the **+** / tools menu and make sure GSSC Tracker is on. It then works
+   in the Claude phone app too.
 
-Connect to `http://localhost:8787/mcp/<MCP_TOKEN>`. claude.ai cannot reach your laptop,
-so this is only for Claude Code or Claude Desktop on the same machine.
+**Claude Code:** the app shows the ready-made `claude mcp add ...` line.
+
+## If the address gets out
+
+Press **New address** in the same screen. The old address stops working at once. Remove
+the connector in Claude and add the new address.
+
+## If something goes wrong
+
+| Claude says | Fix |
+|---|---|
+| Wrong connector address | Copy it again from the app; it may have been changed with New address |
+| Google asked for a sign-in | In Apps Script, Deploy → Manage deployments → Who has access: **Anyone** |
+| Unexpected answer from your Google script | The new `gssc-sync.gs` is not deployed yet: do step 1 again, with **New version** |
+
+Each Claude request takes one or two seconds because Google starts the script each time.
 
 ## Tests
 
+The tests run the real `gssc-sync.gs` in a fake Google that redirects the way Google does,
+and drive it with the official MCP client, through the relay. They also prove the client
+refuses Google's redirect without the relay.
+
 ```
 cd mcp
+npm install
 npm test
 ```

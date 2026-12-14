@@ -1,12 +1,13 @@
 {
-  "name": "gssc-tracker-mcp",
-  "version": "1.0.0",
+  "name": "gssc-tracker-connector-tests",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
-  "description": "MCP server for the GSSC AMC/GMC tracker",
-  "main": "worker.js",
+  "description": "Tests for the Claude connector (MCP) built into gssc-sync.gs. Nothing here needs deploying.",
   "scripts": {
-    "start": "node server-node.mjs",
     "test": "node --test test/*.test.mjs"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/sdk": "^1.24.0"
   }
 }

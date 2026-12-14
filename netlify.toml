@@ -1,0 +1,5 @@
+# Netlify hosts the tracker app and the small Claude connector relay
+# (netlify/functions/mcp.mjs). No build step and no settings are needed.
+[build]
+  publish = "."
+  functions = "netlify/functions"
