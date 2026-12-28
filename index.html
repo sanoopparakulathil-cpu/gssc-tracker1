@@ -263,7 +263,7 @@
   </div>
   <div class="top-right"><button id="themeBtn" title="Change colours" style="background:none;border:1px solid currentColor;
     color:inherit;border-radius:3px;font-family:inherit;font-size:11px;padding:2px 7px;cursor:pointer;opacity:.8">Theme</button>
-    <span style="opacity:.75">v42</span><span id="todayLabel"></span><span id="saveState"><span class="dot"></span>Saved</span></div>
+    <span style="opacity:.75">v43</span><span id="todayLabel"></span><span id="saveState"><span class="dot"></span>Saved</span></div>
 </header>
 
 <nav class="tabs" role="tablist">
@@ -526,6 +526,7 @@ function agentContext(q){
   else{
     var ms=monthsPresent().sort().slice(-3);
     rows=state.amc.filter(function(a){return ms.indexOf(a.month)>-1;});}
+  rows=rows.filter(function(a){return a.status!=="Cancelled";});
   if(rows.length>140)rows=rows.slice(-140);
   var tn=function(ids){return (ids||[]).map(function(i){
     var t=byId(state.techs,i);return t?t.name:"";}).filter(Boolean).join(", ");};
@@ -1616,7 +1617,17 @@ function monthsPresent(){
   s[state.curMonth]=1;
   return Object.keys(s).sort();
 }
-function amcOf(m){return state.amc.filter(function(a){return a.month===m;});}
+/* cancelled lines stay stored but are kept out of every list, count and picker;
+   amcAll() is for the few places that must see them */
+function amcAll(m){return state.amc.filter(function(a){return a.month===m;});}
+function amcOf(m){return amcAll(m).filter(function(a){return a.status!=="Cancelled";});}
+function amcCancelled(m){return amcAll(m).filter(function(a){return a.status==="Cancelled";});}
+/* a cancelled line that is only a second copy of a visit, not a visit that was called off */
+function cancelledCopy(a){
+  if(a.status!=="Cancelled")return false;
+  if(/duplicate/i.test(a.notes||""))return true;
+  var k=amcKey(a);
+  return state.amc.some(function(b){return b.status!=="Cancelled"&&amcKey(b)===k;});}
 function gmcOf(m){return state.gmc.filter(function(g){return g.month===m;});}
 function callsOf(m){return state.oncall.filter(function(o){return monthOf(o.date)===m;});}
 
@@ -1832,7 +1843,8 @@ function hit(s,q){return String(s==null?"":s).toLowerCase().indexOf(q)>-1;}
 function globalFind(q){
   var R={amc:[],gmc:[],call:[],files:[],duty:[],contract:[],tech:[]};
   state.amc.forEach(function(a){
-    if(hit(a.amcNo,q)||hit(a.site,q)||hit(a.system,q)||hit(a.client,q)||hit(a.srNo,q)
+    if(a.status==="Cancelled"&&q.indexOf("cancel")!==0)return;
+    if((a.status==="Cancelled"&&hit(a.status,q))||hit(a.amcNo,q)||hit(a.site,q)||hit(a.system,q)||hit(a.client,q)||hit(a.srNo,q)
       ||hit(a.serviceNo,q)||hit(a.notes,q)||hit(techNames(a.techs),q)||hit(a.location,q))R.amc.push(a);});
   state.gmc.forEach(function(g){
     if(hit(g.gmcNo,q)||hit(g.clientRaw,q)||hit(g.client,q)||hit(g.desc,q)||hit(g.scope,q)
@@ -1987,14 +1999,15 @@ function clientCard(c){
 /* ---------- which slice of the month is on screen ---------- */
 var amcView="all",gmcView="open";
 function amcViewTitle(){
-  return amcView==="left"?"AMC still to do":(amcView==="done"?"AMC completed":"AMC service schedule");}
+  return amcView==="left"?"AMC still to do":(amcView==="done"?"AMC completed":(amcView==="cancelled"?"AMC cancelled":"AMC service schedule"));}
 function amcViewBar(total,doneN,leftN){
-  var left=(leftN===undefined?total-doneN:leftN);
+  var left=(leftN===undefined?total-doneN:leftN),cancN=amcCancelled(state.curMonth).length;
   var b=function(k,lbl,n){
     return '<button class="btn '+(amcView===k?"":"ghost")+'" data-amcview="'+k+'">'+lbl
       +(n===null?"":' <span class="count">'+n+'</span>')+'</button>';};
   return '<div class="toolbar viewbar">'+b("all","All",total)+b("left","Remaining",left)
-    +b("done","Completed",doneN)+b("contracts","Active contracts",null)+'</div>';}
+    +b("done","Completed",doneN)+(cancN||amcView==="cancelled"?b("cancelled","Cancelled",cancN):"")
+    +b("contracts","Active contracts",null)+'</div>';}
 function gmcViewBar(total,doneN,openN){
   var b=function(k,lbl,n){
     return '<button class="btn '+(gmcView===k?"":"ghost")+'" data-gmcview="'+k+'">'+lbl
@@ -2044,11 +2057,12 @@ function viewAmc(){
   var rows=allRows;
   if(amcView==="left")rows=allRows.filter(function(a){return outstanding(a.status);});
   if(amcView==="done")rows=allRows.filter(function(a){return done(a.status);});
+  if(amcView==="cancelled")rows=amcCancelled(m);
   var leftN=allRows.filter(function(a){return outstanding(a.status);}).length;
   var h=amcViewBar(allRows.length,d,leftN)
     +'<div class="toolbar">'
     +'<input type="search" id="amcQ" placeholder="Filter AMC no or site" style="min-width:210px">'
-    +'<select class="filter" id="amcStat"><option value="">All statuses</option>'+opts(AMC_STATUS,"")+'</select>'
+    +'<select class="filter" id="amcStat"><option value="">All statuses</option>'+opts(AMC_STATUS.filter(function(x){return (x==="Cancelled")===(amcView==="cancelled");}),"")+'</select>'
     +locFilter("amcLoc")
     +'<span class="spacer"></span>'
     +'<button class="btn ghost" data-bulk="amc">Set date for filtered</button>'
@@ -2064,7 +2078,7 @@ function viewAmc(){
     +'<th>AMC no</th><th>Site</th><th>System</th><th>Serv</th><th>Service date</th><th>Status</th>'
     +'<th>SR no</th><th>JCC no</th><th>Done by</th><th>Report</th><th>QTN</th><th>Technicians</th><th>Contract</th><th></th></tr></thead><tbody>';
   if(!rows.length)h+='<tr><td colspan="14"><div class="empty"><b>'
-    +(allRows.length?(amcView==="left"?"Nothing left for "+esc(mLabel(m)):"Nothing completed yet for "+esc(mLabel(m)))
+    +(allRows.length?(amcView==="left"?"Nothing left for "+esc(mLabel(m)):amcView==="cancelled"?"Nothing cancelled for "+esc(mLabel(m)):"Nothing completed yet for "+esc(mLabel(m)))
       :"No AMC list for "+esc(mLabel(m)))+'</b>'
     +(allRows.length?"":"Use &ldquo;Generate schedule&rdquo; above or import the Excel list.")+'</div></td></tr>';
   rows.forEach(function(a){
@@ -2584,9 +2598,9 @@ function readName(name,when){
   if(!out.gmcNo&&!out.amcNo){var po=s.match(/\bPO[\s\-_]?(\d{4,8})\b/i);if(po)out.amcNo="PO "+po[1];}
   return out;}
 
-function jobChoices(){
+function jobChoices(sel){
   var list=[],cm=state.curMonth;
-  var amcs=state.amc.slice().sort(function(a,b){
+  var amcs=state.amc.filter(function(a){return a.status!=="Cancelled"||("amc|"+a.id)===sel;}).sort(function(a,b){
     if(a.month!==b.month)return a.month>b.month?-1:1;
     return a.site<b.site?-1:1;});
   amcs.forEach(function(a){
@@ -2600,7 +2614,7 @@ function jobChoices(){
       t:fmt(o.date)+" \u00b7 "+o.client+" \u2014 "+String(o.issue).slice(0,32)});});
   return list;}
 function jobOptions(sel){
-  var list=jobChoices(),out="",last="";
+  var list=jobChoices(sel),out="",last="";
   list.forEach(function(c){
     if(c.grp!==last){if(last)out+="</optgroup>";out+='<optgroup label="'+esc(c.grp)+'">';last=c.grp;}
     out+='<option value="'+esc(c.v)+'"'+(c.v===sel?" selected":"")+'>'+esc(c.t)+'</option>';});
@@ -2911,7 +2925,7 @@ function jobEvents(){
       title:v.type+" \u2014 "+v.site,desc:v.notes||"",loc:v.location||"",
       remind:(v.remind===undefined?1:v.remind)});});
   state.amc.forEach(function(a){
-    if(!a.schedDate||done(a.status)||a.status==="On Hold")return;
+    if(!a.schedDate||!outstanding(a.status)||a.status==="On Hold")return;
     out.push({id:"amc"+a.id,date:a.schedDate,kind:"AMC",
       title:"AMC "+a.amcNo+" \u2014 "+a.site,
       desc:a.system+" \u00b7 "+a.serviceNo+(a.techs&&a.techs.length?("\nTechnicians: "+techNames(a.techs)):""),
@@ -3709,7 +3723,7 @@ function viewReport(){
       aP=bucket(A,function(x){return x.status==="Open"||x.status==="Postponed";}),
       aH=bucket(A,function(x){return x.status==="On Hold"||x.contractStatus==="On Hold";}),
       aR=bucket(A,function(x){return x.status==="Under Renewal"||x.contractStatus==="Under Renewal";}),
-      aX=bucket(A,function(x){return x.status==="Cancelled";}),
+      aX=bucket(amcCancelled(m),function(x){return !cancelledCopy(x);}),
       aS=bucket(A,function(x){return x.status==="Report Pending Sign"||(done(x.status)&&x.report!=="Signed / JCC received");});
   var gC=bucket(G,function(x){return done(x.status);}),
       gO=bucket(G,function(x){return x.status==="Ongoing"||x.status==="Balance Work";}),
@@ -3951,7 +3965,10 @@ function groupDup(list,keyfn){
   for(var k in m)if(m[k].length>1)out.push({key:k,rows:m[k]});
   return out;}
 function dupScan(){
-  return {amc:groupDup(state.amc,amcKey),
+  /* live lines first, so a cancelled copy is never kept in place of the real one */
+  var live=state.amc.filter(function(a){return a.status!=="Cancelled";})
+    .concat(state.amc.filter(function(a){return a.status==="Cancelled";}));
+  return {amc:groupDup(live,amcKey),
     gmc:groupDup(state.gmc,gmcKey),
     contracts:groupDup(state.contracts,conKey),
     techs:groupDup(state.techs,function(t){return dkey(t.name);})};}
@@ -3989,7 +4006,7 @@ function dupModal(){
 
 /* ---------- delete a whole month of AMC lines ---------- */
 function monthDeleteModal(){
-  var m=state.curMonth,rows=amcOf(m);
+  var m=state.curMonth,rows=amcAll(m);
   if(!rows.length)return toast("No AMC lines stored for "+mLabel(m));
   var done=rows.filter(function(r){return r.status==="Completed";}).length;
   var body='<div class="info">This removes <b>'+rows.length+'</b> AMC line(s) for <b>'+mLabel(m)+'</b>'
@@ -4339,7 +4356,7 @@ function dutyModal(duty,pd,pt){
   var d=duty||{id:"",date:pd||iso(today()),ref:"",siteText:"",activity:"AMC",location:"",
     techIds:pt?[pt]:[],remarks:""};
   var keepRef=d.ref||"";
-  var jobs=amcOf(state.curMonth).filter(function(a){return !done(a.status)||("amc|"+a.id)===keepRef;})
+  var jobs=amcAll(state.curMonth).filter(function(a){return outstanding(a.status)||("amc|"+a.id)===keepRef;})
     .map(function(a){return {g:"AMC",v:"amc|"+a.id,t:a.amcNo+" \u00b7 "+a.site+" ("+a.serviceNo+")"};})
     .concat(state.gmc.filter(function(g){return !done(g.status)||("gmc|"+g.id)===keepRef;})
       .sort(function(a,b){return a.gmcNo<b.gmcNo?1:-1;})
@@ -4434,7 +4451,7 @@ function bulkDateModal(){
 function generateMonth(target){
   var added=0,skipped=0,rows=[];
   state.contracts.forEach(function(c){
-    var lines=state.amc.filter(function(a){return a.contractId===c.id&&mIdx(a.month)<mIdx(target);});
+    var lines=state.amc.filter(function(a){return a.contractId===c.id&&mIdx(a.month)<mIdx(target)&&!cancelledCopy(a);});
     if(!lines.length)return;
     var last="";lines.forEach(function(a){if(!last||mIdx(a.month)>mIdx(last))last=a.month;});
     var gap=mIdx(target)-mIdx(last),iv=freqMonths(c.freq);
@@ -4625,7 +4642,8 @@ function amcBatchModal(entries){
     var months={},lines=0;
     entries.forEach(function(e){months[e.month]=1;});
     if(rep)state.amc=state.amc.filter(function(a){return !months[a.month];});
-    var have={};state.amc.forEach(function(a){have[amcKey(a)]=a;});
+    var have={};state.amc.forEach(function(a){
+      var k=amcKey(a);if(!have[k]||a.status!=="Cancelled")have[k]=a;});
     entries.forEach(function(e){
       e.recs.forEach(function(r){
         var c=null;state.contracts.forEach(function(x){if(x.amcNo===r.amcNo)c=x;});
@@ -4872,9 +4890,9 @@ function saveBook(sheets,name){
   var wb=XLSX.utils.book_new();
   sheets.forEach(function(s){XLSX.utils.book_append_sheet(wb,sheetFrom(s.rows),s.name.slice(0,31));});
   XLSX.writeFile(wb,name);toast("Saved "+name);}
-function amcRows(m){
+function amcRows(m,all){
   var r=[["S.No","AMC No","Site","System","Service No","SR No","Service Date","Status","Completed on","Service Report","QTN to client","Technicians","Contract","Notes"]];
-  amcOf(m).forEach(function(a,i){r.push([i+1,a.amcNo,a.site,a.system,a.serviceNo,a.srNo||"",fmt(a.schedDate),a.status,
+  (all?amcAll(m):amcOf(m)).forEach(function(a,i){r.push([i+1,a.amcNo,a.site,a.system,a.serviceNo,a.srNo||"",fmt(a.schedDate),a.status,
     fmt(a.doneDate),a.report,a.qtn,techNames(a.techs)||a.techText||"",a.contractStatus,a.notes]);});
   return r;}
 function gmcRows(list){
@@ -4912,7 +4930,7 @@ function exportIt(k){
         ["AMC pending",A.filter(function(x){return x.status==="Open"||x.status==="Postponed";}).length],
         ["AMC on hold",A.filter(function(x){return x.status==="On Hold"||x.contractStatus==="On Hold";}).length],
         ["AMC under renewal",A.filter(function(x){return x.status==="Under Renewal"||x.contractStatus==="Under Renewal";}).length],
-        ["AMC cancelled",A.filter(function(x){return x.status==="Cancelled";}).length],
+        ["AMC cancelled",amcCancelled(m).filter(function(x){return !cancelledCopy(x);}).length],
         ["AMC report not signed",A.filter(function(x){return x.status==="Report Pending Sign"||(done(x.status)&&x.report!=="Signed / JCC received");}).length],
         ["GMC total",G.length],["GMC completed",G.filter(function(x){return done(x.status);}).length],
         ["GMC ongoing / balance",G.filter(function(x){return x.status==="Ongoing"||x.status==="Balance Work";}).length],
@@ -4923,7 +4941,7 @@ function exportIt(k){
       {name:"On-Call "+tag,rows:callRows(callsOf(m))}
     ],"GSSC-month-report-"+tag+".xlsx");
   }
-  else saveBook([{name:"AMC "+tag,rows:amcRows(m)},{name:"GMC",rows:gmcRows(state.gmc)},
+  else saveBook([{name:"AMC "+tag,rows:amcRows(m,true)},{name:"GMC",rows:gmcRows(state.gmc)},
     {name:"On-Call",rows:callRows(state.oncall)},{name:"Duty",rows:dutyRows()},
     {name:"Contracts",rows:[["AMC No","Site","System","Frequency","Manpower","Days","Man-hours","Value","Contract","Payment terms"]]
       .concat(state.contracts.map(function(c){return [c.amcNo,c.site,c.system,c.freq,c.manpower,c.days,c.manhours,c.value,c.contractStatus,c.payment];}))}
