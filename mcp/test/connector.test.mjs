@@ -57,7 +57,7 @@ const call = async (client, name, args) => {
 test("app gets the connector address from the script, and can change it", async () => {
   const g = googleSandbox();
   const p = appPost(g, { action: "ping" });
-  assert.equal(p.version, "2026-12-15-connector");
+  assert.equal(p.version, "2027-01-02-give-tool");
   assert.match(p.mcpToken, /^[0-9a-f]{44}$/);
   assert.equal(appPost(g, { action: "ping" }).mcpToken, p.mcpToken, "address stays the same");
   const r = appPost(g, { action: "mcp_reset" });
@@ -65,7 +65,7 @@ test("app gets the connector address from the script, and can change it", async 
   assert.equal(appPost({ ctx: g.ctx }, { action: "ping", key: "wrong" }).error, "wrong key");
   // the app's expected script version matches the script
   const html = (await import("node:fs")).readFileSync(new URL("../../index.html", import.meta.url), "utf8");
-  assert.ok(html.includes('var WANT_SCRIPT="2026-12-15-connector"'));
+  assert.ok(html.includes('var WANT_SCRIPT="2027-01-02-give-tool"'));
 });
 
 test("wrong connector address is refused and nothing is read", async (t) => {
@@ -101,7 +101,7 @@ test("full round trip with the official MCP client through Google's redirect", a
   assert.equal(client.getServerVersion().name, "gssc-tracker");
   assert.match(client.getInstructions(), /wait for a yes/);
   const tools = (await client.listTools()).tools;
-  assert.equal(tools.length, 15);
+  assert.equal(tools.length, 16);
   assert.ok(tools.find((x) => x.name === "tracker_summary").annotations.readOnlyHint);
 
   // reads
@@ -112,6 +112,14 @@ test("full round trip with the official MCP client through Google's redirect", a
   const job = await call(client, "get_job", { kind: "gmc", ref: "80098" });
   assert.equal(job.json.client, "Henkel"); assert.deepEqual(job.json.technicians, ["Ismail Khan"]);
   assert.equal((await call(client, "tools_status", {})).json.tools[0].holder, "Prem Kumar");
+
+  // tools: add a new one straight to a technician; a held tool is refused
+  assert.match((await call(client, "give_tool", { tool: "Head torch", technician: "Ismail" })).text, /addIfMissing/);
+  const gave = await call(client, "give_tool", { tool: "Head torch", technician: "Ismail", addIfMissing: true });
+  assert.equal(gave.err, false, gave.text); assert.equal(gave.json.addedToList, true);
+  assert.match((await call(client, "give_tool", { tool: "smoke test kit", technician: "Ismail" })).text, /still with Prem Kumar/);
+  const held = (await call(client, "tools_status", {})).json.tools;
+  assert.equal(held.length, 2); assert.equal(held[1].holder, "Ismail Khan"); assert.equal(held[0].holder, "Prem Kumar");
 
   // rules hold
   assert.match((await call(client, "update_gmc", { ref: "P80098", status: "Completed" })).text, /JCC number is compulsory/);

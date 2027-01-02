@@ -38,6 +38,7 @@ in any file. The app shows you the full address.
 | `list_technicians`, `list_oncall` | Roster and open on-call calls |
 | `notes` | Read, add or tick off your notes |
 | `tools_status` | Who holds the Smoke Test Kit (and other tools), recent technician updates |
+| `give_tool` | Records that a technician holds a tool; can add a new tool to the list |
 
 The same rules as the app apply: an AMC cannot be marked Completed without an SR no or
 report Submitted, and a GMC cannot be marked Completed without a JCC no. Claude is told

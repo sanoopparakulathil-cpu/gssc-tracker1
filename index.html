@@ -263,7 +263,7 @@
   </div>
   <div class="top-right"><button id="themeBtn" title="Change colours" style="background:none;border:1px solid currentColor;
     color:inherit;border-radius:3px;font-family:inherit;font-size:11px;padding:2px 7px;cursor:pointer;opacity:.8">Theme</button>
-    <span style="opacity:.75">v43</span><span id="todayLabel"></span><span id="saveState"><span class="dot"></span>Saved</span></div>
+    <span style="opacity:.75">v44</span><span id="todayLabel"></span><span id="saveState"><span class="dot"></span>Saved</span></div>
 </header>
 
 <nav class="tabs" role="tablist">
@@ -543,7 +543,7 @@ function agentContext(q){
       freq:c.freq,status:c.contractStatus};})};
   return JSON.stringify(ctx);}
 
-var WANT_SCRIPT="2026-12-15-connector";
+var WANT_SCRIPT="2027-01-02-give-tool";
 function scriptCheck(){
   if(!agentReady())return toast("Link this device first");
   toast("Checking the script\u2026");
@@ -1070,7 +1070,7 @@ function viewTech(){
       +'<td data-l="Status">'+(t.holder?'<span class="pill" style="'+(late?'background:#FCE8E6;color:#C5221F':'')+'">With '+esc(t.holder)+(late?' · not returned':'')+'</span>':'<span class="pill ok">Available</span>')+'</td>'
       +'<td data-l="Since">'+(t.holder?esc(techClock(t.since)):'—')+'</td>'
       +'<td data-l="Site">'+esc(t.site||"—")+'</td>'
-      +'<td data-l="">'+(t.holder?'<button class="link" data-tret="'+esc(t.id)+'">Mark returned</button>':'')+'</td></tr>';});
+      +'<td data-l="">'+(t.holder?'<button class="link" data-tret="'+esc(t.id)+'">Mark returned</button>':'<button class="link" data-tgive="'+esc(t.id)+'">Give to technician</button>')+'</td></tr>';});
   h+='</tbody></table></div><div style="padding:10px 14px"><button class="btn ghost" id="tToolEdit">Edit tool list</button></div></div></div>';
 
   // today's jobs from the duty schedule
@@ -1167,6 +1167,7 @@ function techWire(){
   var pick=function(k){return pl.filter(function(e){return e.rowKind+"|"+e.rowId===k;})[0];};
   q("[data-vok]",function(x){x.onclick=function(){var e=pick(x.dataset.vok);if(e)techVerifyModal(e,true);};});
   q("[data-vno]",function(x){x.onclick=function(){var e=pick(x.dataset.vno);if(e)techVerifyModal(e,false);};});
+  q("[data-tgive]",function(x){x.onclick=function(){toolGiveModal(x.dataset.tgive);};});
   q("[data-tret]",function(x){x.onclick=function(){
     if(!confirm("Mark this tool as returned?"))return;
     techPost({action:"a_return",toolId:x.dataset.tret}).then(function(r){
@@ -1465,6 +1466,18 @@ function toolEditModal(){
     if(!names.length)return mErr("Keep at least one tool.");
     techPost({action:"a_tools",names:names}).then(function(r){
       if(r&&r.ok){closeModal();toast("Tool list saved");techFetch(false);}else mErr((r&&r.error)||"Could not save");
+    }).catch(function(){mErr("No connection");});});}
+
+function toolGiveModal(id){
+  var t=TECHD.tools.filter(function(x){return x.id===id;})[0];if(!t)return;
+  openModal("Give "+t.name,'<div class="field"><label>Technician</label><select id="fGiveTech"><option value="">Choose</option>'
+    +state.techs.filter(function(x){return x.active!==false;}).map(function(x){return '<option value="'+esc(x.id)+'">'+esc(x.name)+'</option>';}).join("")
+    +'</select></div><div class="field"><label>Site (optional)</label><input id="fGiveSite" maxlength="120"></div>',function(){
+    var tid=val("fGiveTech");
+    if(!tid)return mErr("Choose the technician.");
+    techPost({action:"a_give",toolId:id,techId:tid,site:val("fGiveSite")}).then(function(r){
+      if(r&&r.ok){closeModal();toast(t.name+" is with "+techName(tid));techFetch(false);}
+      else mErr(r&&r.error==="unknown action"?"Your Apps Script is the old version. Paste the new gssc-sync.gs and publish it.":((r&&r.error)||"Could not save"));
     }).catch(function(){mErr("No connection");});});}
 
 /* ================= passcode lock ================= */
