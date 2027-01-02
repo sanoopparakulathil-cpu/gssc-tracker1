@@ -28,7 +28,7 @@ var CLAUDE_MODEL = "claude-sonnet-5";
 
 /* Bump this whenever you paste in a new copy of the script. The app can read it
    back, so you can tell at a glance whether your deployment is up to date. */
-var SCRIPT_VERSION = "2026-12-15-connector";
+var SCRIPT_VERSION = "2027-01-02-give-tool";
 
 var FILE_NAME = "gssc-tracker-data.json";
 
@@ -1172,6 +1172,28 @@ function adminAct_(body) {
     }
     return json_({ ok: true });
   }
+  if (act === "a_give") {
+    /* supervisor hands a tool to a technician; body.add puts a new tool on the list first */
+    var gTech = null, gTool = null, gName = cleanStr_(body.tool, 80).trim(), gAdded = false;
+    (main.techs || []).forEach(function (x) { if (x.id === body.techId && x.active !== false) gTech = x; });
+    if (!gTech) return json_({ ok: false, error: "Technician not found." });
+    toolState_(h.d).forEach(function (x) {
+      if (body.toolId ? x.id === body.toolId : x.name.toLowerCase() === gName.toLowerCase()) gTool = x;
+    });
+    if (!gTool) {
+      if (body.toolId || !gName || !body.add) return json_({ ok: false, error: "Unknown tool." });
+      gTool = { id: newId_(), name: gName, holder: "", holderId: "" };
+      h.d.tools.push({ id: gTool.id, name: gTool.name });
+      gAdded = true;
+    }
+    if (gTool.holder && gTool.holderId !== gTech.id) return json_({ ok: false, error: gTool.name + " is still with " + gTool.holder + ". Return it first." });
+    if (!gTool.holder) {
+      h.d.events.push({ id: "adm" + newId_(), ts: Date.now(), clientTs: 0, techId: gTech.id, tech: gTech.name, kind: "tool",
+        act: "out", toolId: gTool.id, tool: gTool.name, site: cleanStr_(body.site, 120).trim(), cond: "", note: "Given by supervisor" });
+      techSave_(h);
+    }
+    return json_({ ok: true, added: gAdded, tool: toolState_(h.d).filter(function (x) { return x.id === gTool.id; })[0] });
+  }
   return json_({ ok: false, error: "unknown action" });
 }
 
@@ -1377,6 +1399,13 @@ class Tracker {
   events() {
     const out = adminAct_({ action: "a_events" });
     return JSON.parse(out.getContent());
+  }
+  /** Hand a tool to a technician, under the same lock the app uses. */
+  giveTool(req) {
+    const lock = LockService.getScriptLock();
+    lock.waitLock(20000);
+    try { return JSON.parse(adminAct_({ ...req, action: "a_give" }).getContent()); }
+    finally { try { lock.releaseLock(); } catch (err) {} }
   }
 }
 /* ------------------------------------------------------------ data shaping */
@@ -1742,6 +1771,18 @@ const TOOLS = [
       return { tools: r.tools, scriptVersion: r.version,
         recentUpdates: (r.events || []).filter((e) => e.ts >= cut).sort((x, y) => y.ts - x.ts).slice(0, 80)
           .map((e) => { const o = { ...e, when: new Date(e.ts).toISOString() }; delete o.ts; delete o.clientTs; return o; }) };
+    },
+  },
+  {
+    name: "give_tool",
+    description: "Record that a technician now holds a main tool. Set addIfMissing to also put a new tool on the tool list. Refused while someone else holds it. Confirm with the user before calling.",
+    inputSchema: S({ tool: str("tool name"), technician: str("technician name"), site: str("site, optional"),
+      addIfMissing: { type: "boolean", description: "add the tool to the list when it is not there yet" } }, ["tool", "technician"]),
+    run: (t, a) => {
+      const techId = resolveTechs(t.load(), [a.technician])[0];
+      const r = t.giveTool({ tool: a.tool, techId, site: a.site || "", add: !!a.addIfMissing });
+      if (!r.ok) throw new UserError(r.error === "Unknown tool." ? "No tool with that name. Set addIfMissing to add it." : r.error);
+      return { saved: true, addedToList: r.added, tool: r.tool };
     },
   },
 ];
